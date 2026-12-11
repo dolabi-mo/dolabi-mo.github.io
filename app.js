@@ -34,6 +34,22 @@ const WARMS = [
   { id: 3, label: 'برد' }
 ];
 
+/* الشياكة: ١ كاجوال، ٢ سيمي كلاسيك، ٣ كلاسيك */
+const STYLES = [
+  { id: 'casual', label: 'كاجوال', f: 1 },
+  { id: 'smart', label: 'سيمي كلاسيك', f: 2 },
+  { id: 'classic', label: 'كلاسيك', f: 3 }
+];
+
+/* المناسبات: أقل وأعلى شياكة مقبولة، وملاحظات على اللون */
+const OCCASIONS = [
+  { id: 'everyday', label: 'كل يوم', min: 1, max: 2 },
+  { id: 'work', label: 'شغل', min: 2, max: 3 },
+  { id: 'out', label: 'خروج', min: 2, max: 3 },
+  { id: 'wedding', label: 'فرح', min: 3, max: 3 },
+  { id: 'interview', label: 'إنترفيو', min: 3, max: 3 }
+];
+
 const COOLDOWN = 3;
 const NEUTRAL = ['white', 'beige', 'black', 'grey', 'navy', 'brown'];
 const OWNER = 'محمد';
@@ -42,6 +58,53 @@ const catLabel = (id) => (CATS.find((c) => c.id === id) || {}).label || '';
 const colorOf = (id) => COLORS.find((c) => c.id === id) || COLORS[0];
 const warmLabel = (id) => (WARMS.find((w) => w.id === id) || {}).label || '';
 const isNeutral = (id) => NEUTRAL.includes(id);
+const styleOf = (id) => STYLES.find((style) => style.id === id) || STYLES[1];
+const occasionOf = (id) => OCCASIONS.find((occasion) => occasion.id === id) || OCCASIONS[0];
+const formalityOf = (item) => ([1, 2, 3].includes(Number(item.f)) ? Number(item.f) : 2);
+
+/* كل ستايل عايز مستوى شياكة معين في كل نوع قطعة */
+const STYLE_NEEDS = {
+  casual: { top: 1, bottom: 1, shoes: 1, outer: 1, dress: 1 },
+  smart: { top: 2, bottom: 2, shoes: 2, outer: 2, dress: 2 },
+  classic: { top: 3, bottom: 3, shoes: 3, outer: 3, dress: 3 }
+};
+
+/* الناقص في الدولاب عشان المناسبة دي تشتغل صح */
+function occasionGaps(items, occasion) {
+  const occ = occasionOf(occasion);
+  const gaps = [];
+  const formal = items.filter((item) => formalityOf(item) >= occ.min);
+  if (occ.min >= 3 && !formal.length) gaps.push('حاجة رسمية (كلاسيك)');
+  if (occ.id === 'work' && !items.some((item) => formalityOf(item) >= 2)) gaps.push('حاجة سيمي كلاسيك على الأقل');
+  if (!items.some((item) => item.c === 'shoes')) gaps.push('حذاء');
+  if (!items.some((item) => item.c === 'top' || item.c === 'dress')) gaps.push('قطعة علوية');
+  if (!items.some((item) => item.c === 'bottom' || item.c === 'dress')) gaps.push('قطعة سفلية');
+  return gaps;
+}
+
+/* قد إيه القطعة دي ماشية مع الستايل والمناسبة اللي اتختاروا */
+function situationScore(item, style, occasion) {
+  const f = formalityOf(item);
+  const need = (STYLE_NEEDS[styleOf(style).id] || STYLE_NEEDS.smart)[item.c] || 2;
+  const occ = occasionOf(occasion);
+  const distance = Math.abs(f - need);
+  let value = -distance * 4;
+  if (distance === 2) value -= 18;
+  if (f < occ.min) value -= (occ.min - f) * 9;
+  if (f > occ.max) value -= (f - occ.max) * 3;
+  if (occ.id === 'interview') {
+    if (isNeutral(item.l)) value += 2.6;
+    if (['red', 'pink', 'yellow', 'orange', 'multi', 'green'].includes(item.l)) value -= 5;
+  }
+  if (occ.id === 'wedding') {
+    if (['black', 'navy', 'beige', 'brown'].includes(item.l)) value += 1.8;
+    if (item.l === 'multi') value -= 2;
+    if (item.c === 'dress') value += 3;
+  }
+  if (occ.id === 'out' && !isNeutral(item.l)) value += 1.2;
+  if (occ.id === 'everyday' && f === 1) value += 1.2;
+  return value;
+}
 
 function today() {
   const d = new Date();
@@ -233,13 +296,22 @@ function pairScore(a, b) {
   return -7;
 }
 
-function outfitScore(outfit, weather, avoid) {
-  let total = outfit.reduce((sum, item) => sum + fitScore(item, weather, avoid), 0);
+function outfitScore(outfit, weather, avoid, style, occasion) {
+  let total = outfit.reduce(
+    (sum, item) => sum + fitScore(item, weather, avoid) + situationScore(item, style, occasion),
+    0
+  );
   for (let a = 0; a < outfit.length; a += 1) {
     for (let b = a + 1; b < outfit.length; b += 1) total += pairScore(outfit[a], outfit[b]);
   }
   if (weather === 3 && !outfit.some((item) => item.c === 'outer')) total -= 6;
   if (weather === 1 && outfit.some((item) => item.c === 'outer')) total -= 5;
+  const occ = occasionOf(occasion);
+  if (occ.id === 'wedding' || occ.id === 'interview') {
+    if (!outfit.some((item) => item.c === 'shoes')) total -= 8;
+    if (!outfit.some((item) => formalityOf(item) >= 3)) total -= 10;
+  }
+  if (occ.id === 'work' && !outfit.some((item) => formalityOf(item) >= 2)) total -= 6;
   return total;
 }
 
@@ -267,7 +339,7 @@ function shapeOf(items) {
   return shapes;
 }
 
-function suggest(items, weather, avoid) {
+function suggest(items, weather, avoid, style, occasion) {
   const shapes = shapeOf(items);
   if (!shapes.length) return null;
   const step = shapes.length > 400 ? Math.ceil(shapes.length / 400) : 1;
@@ -275,7 +347,7 @@ function suggest(items, weather, avoid) {
   let winner = null;
   let best = -Infinity;
   sample.forEach((shape) => {
-    const value = outfitScore(shape, weather, avoid);
+    const value = outfitScore(shape, weather, avoid, style, occasion);
     if (value > best) {
       best = value;
       winner = shape;
@@ -284,8 +356,26 @@ function suggest(items, weather, avoid) {
   return winner;
 }
 
-function reasons(outfit, weather) {
+function reasons(outfit, weather, style, occasion) {
   const out = [];
+  const occ = occasionOf(occasion);
+  const names = outfit.filter((item) => item.c !== 'shoes').map((item) => item.n);
+  const main = names.slice(0, 2).join(' و ') || outfit[0].n;
+  if (occ.id === 'everyday') out.push(`${main} مناسبين للبس اليومي`);
+  if (occ.id === 'work') out.push(`${main} شكلهم مرتب للشغل`);
+  if (occ.id === 'out') out.push(`${main} شكلهم حلو للخروج`);
+  if (occ.id === 'wedding') out.push(`${main} شكلهم رسمي للفرح`);
+  if (occ.id === 'interview') out.push(`${main} بألوان هادية، مناسبة للإنترفيو`);
+  const styleLine = {
+    casual: 'كاجوال على راحتك، حاجات سهلة وخفيفة',
+    smart: 'سيمي كلاسيك: مرتب من غير رسمية زيادة',
+    classic: 'كلاسيك: شكل رسمي وهادي'
+  }[styleOf(style).id] || 'الستايل زي ما اختارت';
+  out.push(styleLine);
+  if (occ.min >= 3) {
+    const weak = outfit.filter((item) => formalityOf(item) < occ.min);
+    if (weak.length) out.push(`أقرب حاجة رسمي عندك: ${weak.map((item) => item.n).slice(0, 2).join(' و ')}`);
+  }
   const cold = outfit.some((item) => item.c === 'outer');
   if (weather === 3 && cold) out.push('الجاكيت مع الجو ده مش رفاهية');
   if (weather === 1) out.push('كله خفيف على الجو الحر');
@@ -299,7 +389,7 @@ function reasons(outfit, weather) {
     if (never.length) out.push(`${never.length} حاجات لسه جديدة ومتلبستش`);
   }
   if (outfit.filter((item) => isNeutral(item.l)).length >= 2) out.push('الألوان ماشية مع بعض');
-  return out.slice(0, 2);
+  return out.slice(0, 3);
 }
 
 /* ------------------------------------------------------------------ */
@@ -311,6 +401,9 @@ const S = {
   items: [],
   photos: new Map(),
   weather: 2,
+  style: 'smart',
+  occasion: 'everyday',
+  lastStyle: 2,
   view: 'today',
   outfit: null,
   openId: null,
@@ -327,7 +420,7 @@ const S = {
   installEvent: null
 };
 
-const emptyDraft = () => ({ photo: null, cat: null, color: 'black', warm: 2, name: '' });
+const emptyDraft = () => ({ photo: null, cat: null, color: 'black', warm: 2, f: S.lastStyle || 2, name: '' });
 const queueMode = () => S.queue.length > 0;
 const queuePos = () => S.qTotal - S.queue.length + 1;
 
@@ -457,12 +550,15 @@ function todayMarkup() {
             ${photoMarkup(item, 'row')}
             <div class="dl-row-text">
               <p class="dl-row-name">${esc(item.n)}</p>
-              <p class="dl-row-meta">${catLabel(item.c)} · ${colorOf(item.l).label} · ${agoText(item.d)}</p>
+              <p class="dl-row-meta">${catLabel(item.c)} · ${colorOf(item.l).label} · ${STYLES[formalityOf(item) - 1].label} · ${agoText(item.d)}</p>
             </div>
             ${worn ? '' : `<button type="button" class="dl-swap" data-act="swap" data-index="${index}">بدّل</button>`}
           </div>`).join('')}
         </div>
-        <ul class="dl-reasons">${reasons(S.outfit, S.weather).map((reason) => `<li>${esc(reason)}</li>`).join('')}</ul>
+        <ul class="dl-reasons">${reasons(S.outfit, S.weather, S.style, S.occasion).map((reason) => `<li>${esc(reason)}</li>`).join('')}</ul>
+        ${Math.max(...S.outfit.map(formalityOf)) < occasionOf(S.occasion).min
+          ? `<p class="dl-error">اللبسة دي أقرب حاجة عندك، بس مش رسمية كفاية لل${occasionOf(S.occasion).label}. ضيف حاجة كلاسيك.</p>`
+          : ''}
         ${worn
           ? `<div class="dl-done">
               <p class="dl-done-title">تمام، سجلتها</p>
@@ -491,11 +587,29 @@ function todayMarkup() {
       : ''}
 
     <div class="dl-field">
+      <span class="dl-label">المناسبة</span>
+      <div class="dl-chips">${OCCASIONS.map((occ) => `<button type="button" class="dl-chip" data-act="occasion" data-occasion="${occ.id}" aria-pressed="${S.occasion === occ.id}">${occ.label}</button>`).join('')}</div>
+    </div>
+
+    <div class="dl-field">
+      <span class="dl-label">الستايل</span>
+      <div class="dl-chips">${STYLES.map((style) => `<button type="button" class="dl-chip" data-act="style" data-style="${style.id}" aria-pressed="${S.style === style.id}">${style.label}</button>`).join('')}</div>
+    </div>
+
+    <div class="dl-field">
       <span class="dl-label">الجو النهارده</span>
       <div class="dl-chips">${WARMS.map((warm) => `<button type="button" class="dl-chip" data-act="weather" data-warm="${warm.id}" aria-pressed="${S.weather === warm.id}">${warm.label}</button>`).join('')}</div>
     </div>
 
-    ${hasBase() && !S.outfit
+    ${hasBase() && occasionGaps(S.items, S.occasion).length
+      ? `<div class="dl-card dl-card-warn">
+          <p class="dl-card-title">ناقص لل${occasionOf(S.occasion).label}</p>
+          <p class="dl-card-body">${occasionGaps(S.items, S.occasion).join('، ')}. ضيف اللي ناقص عشان أقدر أرشح لبسة مناسبة للمناسبة دي.</p>
+          <button type="button" class="dl-btn dl-btn-secondary" data-act="tab" data-tab="add">ضيف الناقص</button>
+        </div>`
+      : ''}
+
+    ${hasBase() && !S.outfit && !occasionGaps(S.items, S.occasion).length
       ? `<button type="button" class="dl-cta" data-act="roll">
           <span class="dl-cta-label">اقترحلي لبس النهارده</span>
           <span class="dl-cta-sub">من ${S.items.length} حاجات في دولابك</span>
@@ -597,6 +711,11 @@ function addMarkup() {
     </div>
 
     <div class="dl-field">
+      <span class="dl-label">الشياكة</span>
+      <div class="dl-chips">${STYLES.map((style) => `<button type="button" class="dl-chip" data-act="formality" data-f="${style.f}" aria-pressed="${(draft.f || 2) === style.f}">${style.label}</button>`).join('')}</div>
+    </div>
+
+    <div class="dl-field">
       <span class="dl-label">اللون</span>
       <div class="dl-colors">${COLORS.map((option) => `<button type="button" class="dl-color" data-act="color" data-color="${option.id}" aria-pressed="${draft.color === option.id}" aria-label="${option.label}">
         <span class="dl-color-dot" style="background-color:${option.hex}"></span>
@@ -683,7 +802,9 @@ function swapSheetMarkup() {
     .filter((item) => item.c === current.c && !S.outfit.some((other) => other.i === item.i))
     .map((item) => ({
       item,
-      value: fitScore(item, S.weather, []) + rest.reduce((sum, other) => sum + pairScore(item, other), 0)
+      value: fitScore(item, S.weather, [])
+        + situationScore(item, S.style, S.occasion)
+        + rest.reduce((sum, other) => sum + pairScore(item, other), 0)
     }))
     .sort((a, b) => b.value - a.value)
     .map((entry) => entry.item);
@@ -743,8 +864,15 @@ async function persistOutfit() {
 }
 
 function roll() {
+  const gaps = occasionGaps(S.items, S.occasion);
+  if (gaps.length) {
+    toast(`ال${occasionOf(S.occasion).label} محتاج: ${gaps.join('، ')}`);
+    render();
+    return;
+  }
   const avoid = S.outfit ? S.outfit.map((item) => item.i) : [];
-  const next = suggest(S.items, S.weather, avoid) || suggest(S.items, S.weather, []);
+  const next = suggest(S.items, S.weather, avoid, S.style, S.occasion)
+    || suggest(S.items, S.weather, [], S.style, S.occasion);
   if (!next) {
     toast('محتاج قطعة علوية وسفلية، أو فستان، عشان أقدر أرشحلك لبسة');
     return;
@@ -777,7 +905,8 @@ async function saveItem() {
   render();
   const id = `i${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
   const name = draft.name.trim() || `${catLabel(draft.cat)} ${colorOf(draft.color).label}`;
-  const item = { i: id, n: name, c: draft.cat, l: draft.color, w: draft.warm, a: today(), d: 0, k: 0 };
+  const formality = [1, 2, 3].includes(Number(draft.f)) ? Number(draft.f) : 2;
+  const item = { i: id, n: name, c: draft.cat, l: draft.color, w: draft.warm, f: formality, a: today(), d: 0, k: 0 };
   try {
     if (draft.blobs) {
       await put('photos', { i: id, full: draft.blobs.full, thumb: draft.blobs.thumb });
@@ -785,6 +914,7 @@ async function saveItem() {
     }
     await put('items', item);
     S.items = [...S.items, item];
+    S.lastStyle = formality;
     S.outfit = null;
     await persistOutfit();
     S.busy = false;
@@ -1012,6 +1142,28 @@ document.addEventListener('click', (event) => {
     return;
   }
 
+  if (act === 'formality') {
+    S.draft = { ...S.draft, f: Number(target.dataset.f) };
+    render();
+    return;
+  }
+
+  if (act === 'style') {
+    S.style = target.dataset.style;
+    void writeState('style', S.style);
+    if (S.outfit && !isWornToday()) roll();
+    else render();
+    return;
+  }
+
+  if (act === 'occasion') {
+    S.occasion = target.dataset.occasion;
+    void writeState('occasion', S.occasion);
+    if (S.outfit && !isWornToday()) roll();
+    else render();
+    return;
+  }
+
   if (act === 'color') {
     S.draft = { ...S.draft, color: target.dataset.color };
     render();
@@ -1098,17 +1250,21 @@ window.addEventListener('beforeinstallprompt', (event) => {
 
 async function boot() {
   try {
-    const [items, photos, weather, outfit, tip] = await Promise.all([
+    const [items, photos, weather, outfit, tip, style, occasion] = await Promise.all([
       all('items'),
       all('photos'),
       readState('weather', 2),
       readState('outfit', null),
-      readState('tip', false)
+      readState('tip', false),
+      readState('style', 'smart'),
+      readState('occasion', 'everyday')
     ]);
     S.items = Array.isArray(items) ? items : [];
     S.photos = new Map((photos || []).map((row) => [row.i, row]));
     S.weather = [1, 2, 3].includes(weather) ? weather : 2;
     S.tipDismissed = Boolean(tip);
+    S.style = STYLES.some((entry) => entry.id === style) ? style : 'smart';
+    S.occasion = OCCASIONS.some((entry) => entry.id === occasion) ? occasion : 'everyday';
     if (outfit && outfit.day === today() && Array.isArray(outfit.ids)) {
       const picked = outfit.ids.map((id) => S.items.find((item) => item.i === id)).filter(Boolean);
       S.outfit = picked.length ? picked : null;

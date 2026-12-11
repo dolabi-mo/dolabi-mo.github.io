@@ -226,6 +226,17 @@ img { display: block; }
   background: var(--paper-2);
 }
 
+.dl-card-warn {
+  background: var(--teal-wash);
+  border: 1px solid var(--hairline);
+}
+.dl-card-body {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ink-2);
+}
+
 .dl-card-title {
   margin: 0;
   font-size: 15px;
