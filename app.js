@@ -361,21 +361,27 @@ function reasons(outfit, weather, style, occasion) {
   const occ = occasionOf(occasion);
   const names = outfit.filter((item) => item.c !== 'shoes').map((item) => item.n);
   const main = names.slice(0, 2).join(' و ') || outfit[0].n;
-  if (occ.id === 'everyday') out.push(`${main} مناسبين للبس اليومي`);
-  if (occ.id === 'work') out.push(`${main} شكلهم مرتب للشغل`);
-  if (occ.id === 'out') out.push(`${main} شكلهم حلو للخروج`);
-  if (occ.id === 'wedding') out.push(`${main} شكلهم رسمي للفرح`);
-  if (occ.id === 'interview') out.push(`${main} بألوان هادية، مناسبة للإنترفيو`);
+  const meetsBar = Math.max(...outfit.map(formalityOf)) >= occ.min;
+  if (!meetsBar) {
+    out.push(`مفيش في دولابك حاجة رسمية كفاية لل${occ.label}، دي أقرب حاجة`);
+  } else if (occ.id === 'everyday') {
+    out.push(`${main} مناسبين للبس اليومي`);
+  } else if (occ.id === 'work') {
+    out.push(`${main} شكلهم مرتب للشغل`);
+  } else if (occ.id === 'out') {
+    out.push(`${main} شكلهم حلو للخروج`);
+  } else if (occ.id === 'wedding') {
+    out.push(`${main} شكلهم رسمي للفرح`);
+  } else if (occ.id === 'interview') {
+    out.push(`${main} بألوان هادية، مناسبة للإنترفيو`);
+  }
   const styleLine = {
     casual: 'كاجوال على راحتك، حاجات سهلة وخفيفة',
     smart: 'سيمي كلاسيك: مرتب من غير رسمية زيادة',
     classic: 'كلاسيك: شكل رسمي وهادي'
   }[styleOf(style).id] || 'الستايل زي ما اختارت';
   out.push(styleLine);
-  if (occ.min >= 3) {
-    const weak = outfit.filter((item) => formalityOf(item) < occ.min);
-    if (weak.length) out.push(`أقرب حاجة رسمي عندك: ${weak.map((item) => item.n).slice(0, 2).join(' و ')}`);
-  }
+
   const cold = outfit.some((item) => item.c === 'outer');
   if (weather === 3 && cold) out.push('الجاكيت مع الجو ده مش رفاهية');
   if (weather === 1) out.push('كله خفيف على الجو الحر');
