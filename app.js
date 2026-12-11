@@ -318,11 +318,18 @@ const S = {
   confirmDelete: false,
   filter: 'all',
   draft: { photo: null, cat: null, color: 'black', warm: 2, name: '' },
+  queue: [],
+  qTotal: 0,
+  qSaved: 0,
   busy: false,
   error: '',
   tipDismissed: false,
   installEvent: null
 };
+
+const emptyDraft = () => ({ photo: null, cat: null, color: 'black', warm: 2, name: '' });
+const queueMode = () => S.queue.length > 0;
+const queuePos = () => S.qTotal - S.queue.length + 1;
 
 const app = document.getElementById('app');
 const sheetRoot = document.getElementById('sheet-root');
@@ -551,13 +558,17 @@ function closetMarkup() {
 
 function addMarkup() {
   const draft = S.draft;
+  const queue = queueMode();
+  const left = S.queue.length;
   const suggestion = draft.cat ? `${catLabel(draft.cat)} ${colorOf(draft.color).label}` : '';
   const preview = draft.photo ? `<img class="dl-drop-photo" src="${draft.photo}" alt="">` : '';
+  const heading = queue
+    ? `<p class="dl-hello-hi">صورة ${queuePos()} من ${S.qTotal}</p>
+       <p class="dl-hello-sub">${S.qSaved ? `اتحفظ ${S.qSaved} · فاضل ${left}` : 'اختار النوع واللون وكمّل'}</p>`
+    : `<p class="dl-hello-hi">حاجة جديدة</p>
+       <p class="dl-hello-sub">صورة، نوع، لون. وبكده هي جزء من دولابك.</p>`;
   return `<div class="dl-stack">
-    <div>
-      <p class="dl-hello-hi">حاجة جديدة</p>
-      <p class="dl-hello-sub">صورة، نوع، لون. وبكده هي جزء من دولابك.</p>
-    </div>
+    <div>${heading}</div>
 
     <div class="dl-drop ${draft.photo ? 'is-filled' : ''}">
       ${draft.photo
@@ -565,16 +576,19 @@ function addMarkup() {
         : `<div class="dl-drop-empty">
             <span class="dl-drop-plus" aria-hidden="true">+</span>
             <span class="dl-drop-title">${S.busy ? 'بتجهز الصورة…' : 'صوّر الحاجة'}</span>
-            <span class="dl-drop-sub">من الكاميرا أو من الألبوم</span>
+            <span class="dl-drop-sub">${queue ? 'بنحضر الصورة اللي جاية' : 'من الكاميرا أو من الألبوم · اختار كذا صورة مرة واحدة'}</span>
           </div>`}
-      <div class="dl-pick">
+      ${queue
+        ? `<div class="dl-queue-progress" aria-hidden="true"><span style="width:${Math.round(((S.qTotal - left) / S.qTotal) * 100)}%"></span></div>`
+        : `<div class="dl-pick">
         <button type="button" class="dl-pick-btn" data-act="pick" data-from="camera">${ICON.camera}<span>${draft.photo ? 'صورة تانية' : 'صوّر'}</span></button>
         <button type="button" class="dl-pick-btn" data-act="pick" data-from="album">${ICON.album}<span>من الألبوم</span></button>
-      </div>
+      </div>`}
       <input class="dl-file" type="file" accept="image/*" capture="environment" data-from="camera" tabindex="-1" aria-hidden="true">
-      <input class="dl-file" type="file" accept="image/*" data-from="album" tabindex="-1" aria-hidden="true">
+      <input class="dl-file" type="file" accept="image/*" multiple data-from="album" tabindex="-1" aria-hidden="true">
     </div>
     ${S.error ? `<p class="dl-error">${esc(S.error)}</p>` : ''}
+    ${queue && left === 1 && !draft.photo && !S.busy ? `<p class="dl-hint">دي آخر صورة. عدّيها لو مش عايزها.</p>` : ''}
 
     <div class="dl-field">
       <span class="dl-label">النوع</span>
@@ -602,10 +616,15 @@ function addMarkup() {
     </div>
 
     <div class="dl-actions">
-      <button type="button" class="dl-btn dl-btn-primary dl-btn-wide" data-act="save" ${draft.cat && !S.busy ? '' : 'disabled'}>ضيفها للدولاب</button>
-      <button type="button" class="dl-btn dl-btn-ghost" data-act="tab" data-tab="${S.items.length ? 'closet' : 'today'}">رجوع</button>
+      <button type="button" class="dl-btn dl-btn-primary dl-btn-wide" data-act="save" ${draft.cat && !S.busy ? '' : 'disabled'}>${queue ? (left > 1 ? 'احفظ وكمّل' : 'احفظ وخلص') : 'ضيفها للدولاب'}</button>
+      ${queue
+        ? `<button type="button" class="dl-btn dl-btn-ghost" data-act="skip">عدّي دي</button>
+           <button type="button" class="dl-btn dl-btn-ghost" data-act="cancel-queue">إلغاء</button>`
+        : `<button type="button" class="dl-btn dl-btn-ghost" data-act="tab" data-tab="${S.items.length ? 'closet' : 'today'}">رجوع</button>`}
     </div>
-    <p class="dl-footer">الصورة بتتحفظ على الموبايل، وبتفضل موجودة لما تقفل التطبيق وتفتحه تاني.</p>
+    <p class="dl-footer">${queue
+      ? `صورك محفوظة على الموبايل، وتقدر تقفل التطبيق وتكمّل بعدين.`
+      : `الصورة بتتحفظ على الموبايل، وبتفضل موجودة لما تقفل التطبيق وتفتحه تاني.`}</p>
   </div>`;
 }
 
@@ -766,10 +785,18 @@ async function saveItem() {
     }
     await put('items', item);
     S.items = [...S.items, item];
-    S.draft = { photo: null, cat: null, color: 'black', warm: 2, name: '' };
     S.outfit = null;
     await persistOutfit();
     S.busy = false;
+    if (queueMode()) {
+      S.qSaved += 1;
+      const left = S.queue.length - 1;
+      if (left > 0) toast(`اتحفظت · فاضل ${left}`);
+      vibrate(10);
+      advanceQueue();
+      return;
+    }
+    S.draft = emptyDraft();
     S.view = 'closet';
     toast(`اتضافت · عندك ${S.items.length} حاجات`);
     vibrate(10);
@@ -792,6 +819,70 @@ async function removeItem(id) {
   void persistOutfit();
   closeSheet();
   toast('اتمسحت من الدولاب');
+  render();
+}
+
+function startQueue(files) {
+  if (!files || !files.length) return;
+  S.queue = files.slice();
+  S.qTotal = files.length;
+  S.qSaved = 0;
+  S.draft = emptyDraft();
+  S.error = '';
+  S.view = 'add';
+  void loadQueuePhoto();
+}
+
+async function loadQueuePhoto() {
+  const file = S.queue[0];
+  if (!file) return;
+  S.busy = true;
+  S.error = '';
+  render();
+  try {
+    const blobs = await processPhoto(file);
+    if (S.queue[0] !== file) return;
+    S.draft = { ...emptyDraft(), photo: URL.createObjectURL(blobs.thumb), blobs };
+    S.busy = false;
+    render();
+  } catch (error) {
+    if (S.queue[0] !== file) return;
+    S.busy = false;
+    S.error = 'الصورة دي مافتحتش. عدّيها وكمّل، أو اختارها تاني.';
+    render();
+  }
+}
+
+function advanceQueue() {
+  S.queue = S.queue.slice(1);
+  if (!S.queue.length) {
+    const saved = S.qSaved;
+    S.qTotal = 0;
+    S.qSaved = 0;
+    S.draft = emptyDraft();
+    S.busy = false;
+    S.error = '';
+    S.view = 'closet';
+    toast(saved ? `خلصت · اتضافت ${saved} حاجات` : 'خلصت الصور');
+    render();
+    return;
+  }
+  S.draft = emptyDraft();
+  S.error = '';
+  void loadQueuePhoto();
+}
+
+function skipPhoto() {
+  if (!queueMode()) return;
+  advanceQueue();
+}
+
+function cancelQueue() {
+  S.queue = [];
+  S.qTotal = 0;
+  S.qSaved = 0;
+  S.draft = emptyDraft();
+  S.error = '';
   render();
 }
 
@@ -938,6 +1029,16 @@ document.addEventListener('click', (event) => {
     return;
   }
 
+  if (act === 'skip') {
+    skipPhoto();
+    return;
+  }
+
+  if (act === 'cancel-queue') {
+    cancelQueue();
+    return;
+  }
+
   if (act === 'filter') {
     S.filter = target.dataset.cat;
     render();
@@ -961,11 +1062,18 @@ document.addEventListener('click', (event) => {
 document.addEventListener('change', (event) => {
   const input = event.target;
   if (!(input instanceof HTMLInputElement) || input.type !== 'file') return;
-  const file = input.files && input.files[0];
+  const files = input.files ? Array.from(input.files) : [];
   input.value = '';
-  if (!file) return;
-  if (input.dataset.rephoto) void setPhotoFromFile(file, input.dataset.rephoto);
-  else void setPhotoFromFile(file, null);
+  if (!files.length) return;
+  if (input.dataset.rephoto) {
+    void setPhotoFromFile(files[0], input.dataset.rephoto);
+    return;
+  }
+  if (files.length > 1) {
+    startQueue(files);
+    return;
+  }
+  void setPhotoFromFile(files[0], null);
 });
 
 document.addEventListener('input', (event) => {

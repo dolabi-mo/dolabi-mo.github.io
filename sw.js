@@ -1,5 +1,5 @@
 /* دولابي — offline shell. Bump VERSION on every deploy so phones pick up the new build. */
-const VERSION = 'dolabi-v1';
+const VERSION = 'dolabi-v2';
 const SHELL = [
   './',
   './index.html',

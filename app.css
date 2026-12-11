@@ -461,6 +461,22 @@ img { display: block; }
 .dl-drop-title { font-size: 15px; font-weight: 700; }
 .dl-drop-sub { font-size: 12px; color: var(--ink-2); }
 
+.dl-queue-progress {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 4px;
+  background: var(--hairline);
+  overflow: hidden;
+}
+.dl-queue-progress span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--teal);
+  transition: width 240ms ease;
+}
+
 .dl-pick {
   position: absolute;
   inset-inline: 12px;
