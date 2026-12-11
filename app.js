@@ -88,9 +88,10 @@ function situationScore(item, style, occasion) {
   const need = (STYLE_NEEDS[styleOf(style).id] || STYLE_NEEDS.smart)[item.c] || 2;
   const occ = occasionOf(occasion);
   const distance = Math.abs(f - need);
-  let value = -distance * 4;
-  if (distance === 2) value -= 18;
-  if (f < occ.min) value -= (occ.min - f) * 9;
+  const weight = item.c === 'outer' || item.c === 'dress' ? 3 : 6;
+  let value = -distance * weight;
+  if (distance === 2) value -= 16;
+  if (f < occ.min) value -= (occ.min - f) * (occ.min >= 3 ? 18 : 9);
   if (f > occ.max) value -= (f - occ.max) * 3;
   if (occ.id === 'interview') {
     if (isNeutral(item.l)) value += 2.6;
@@ -275,14 +276,14 @@ function forgetPhoto(id) {
 
 function fitScore(item, weather, avoid) {
   const gap = daysSince(item.d);
-  let value = Math.random() * 2.5;
+  let value = Math.random() * 1.6;
   if (item.w === weather) value += 7;
   else if (Math.abs(item.w - weather) === 1) value += 2;
   else value -= 6;
   if (gap < 0) value += 5;
   else if (gap >= COOLDOWN) value += 6;
   else value -= (COOLDOWN - gap) * 6;
-  if (avoid.includes(item.i)) value -= 200;
+  if (avoid.includes(item.i)) value -= 8;
   return value;
 }
 
@@ -876,9 +877,14 @@ function roll() {
     render();
     return;
   }
-  const avoid = S.outfit ? S.outfit.map((item) => item.i) : [];
-  const next = suggest(S.items, S.weather, avoid, S.style, S.occasion)
+  const previous = S.outfit ? S.outfit.map((item) => item.i) : [];
+  let next = suggest(S.items, S.weather, previous, S.style, S.occasion)
     || suggest(S.items, S.weather, [], S.style, S.occasion);
+  const same = next && previous.length && next.length === previous.length
+    && next.every((item) => previous.includes(item.i));
+  if (same) {
+    next = suggest(S.items, S.weather, [...previous, ...next.map((item) => item.i)], S.style, S.occasion) || next;
+  }
   if (!next) {
     toast('محتاج قطعة علوية وسفلية، أو فستان، عشان أقدر أرشحلك لبسة');
     return;
